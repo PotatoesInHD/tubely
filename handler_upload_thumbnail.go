@@ -1,15 +1,18 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
-	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
-	"github.com/google/uuid"
 	"io"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
+	"github.com/google/uuid"
 )
 
 func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +63,10 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 	}
 
 	fileExt := strings.Split(mediaType, "/")[1]
-	joinedPath := filepath.Join(cfg.assetsRoot, videoIDString)
+	randBytes := make([]byte, 32)
+	rand.Read(randBytes)
+	randString := base64.RawURLEncoding.EncodeToString(randBytes)
+	joinedPath := filepath.Join(cfg.assetsRoot, randString)
 	osFile, err := os.Create(joinedPath + "." + fileExt)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Unable to create file", err)
@@ -75,7 +81,7 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 	newURL := fmt.Sprintf(
 		"http://localhost:%s/assets/%s.%s",
 		cfg.port,
-		videoIDString,
+		randString,
 		fileExt,
 	)
 	videoData.ThumbnailURL = &newURL
