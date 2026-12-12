@@ -2,11 +2,14 @@ package main
 
 import (
 	"fmt"
-	"io"
-	"net/http"
-
 	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
 	"github.com/google/uuid"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 )
 
 func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Request) {
@@ -39,24 +42,42 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	defer file.Close()
-	mediaType := header.Header.Get("Content-Type")
 
-	fileBytes, err := io.ReadAll(file)
+	mediaType, _, err := mime.ParseMediaType(header.Header.Get("Content-Type"))
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Unable to read form file", err)
+		respondWithError(w, http.StatusBadRequest, "err parsing media type", err)
 		return
 	}
+	if mediaType != "image/jpeg" && mediaType != "image/png" {
+		respondWithError(w, http.StatusBadRequest, "invalid media type", err)
+		return
+	}
+
 	videoData, err := cfg.db.GetVideo(videoID)
 	if videoData.UserID != userID {
 		respondWithError(w, http.StatusUnauthorized, "Incorrect User ID", err)
 		return
 	}
 
-	videoThumbnails[videoData.ID] = thumbnail{
-		data:      fileBytes,
-		mediaType: mediaType,
+	fileExt := strings.Split(mediaType, "/")[1]
+	joinedPath := filepath.Join(cfg.assetsRoot, videoIDString)
+	osFile, err := os.Create(joinedPath + "." + fileExt)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Unable to create file", err)
+		return
 	}
-	newURL := fmt.Sprintf("http://localhost:%s/api/thumbnails/%s", cfg.port, videoID)
+	_, err = io.Copy(osFile, file)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Unable to create file copy", err)
+		return
+	}
+
+	newURL := fmt.Sprintf(
+		"http://localhost:%s/assets/%s.%s",
+		cfg.port,
+		videoIDString,
+		fileExt,
+	)
 	videoData.ThumbnailURL = &newURL
 
 	if err := cfg.db.UpdateVideo(videoData); err != nil {
