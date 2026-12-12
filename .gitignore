@@ -39,9 +39,6 @@ go.work.sum
 # database
 *.db
 
-
-out
-
-.env
+# directories
 assets/
 samples/
