@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"log"
 	"net/http"
 	"os"
@@ -21,6 +24,7 @@ type apiConfig struct {
 	s3Bucket         string
 	s3Region         string
 	s3CfDistribution string
+	s3Client         *s3.Client
 	port             string
 }
 
@@ -70,6 +74,7 @@ func main() {
 	}
 
 	s3Region := os.Getenv("S3_REGION")
+
 	if s3Region == "" {
 		log.Fatal("S3_REGION environment variable is not set")
 	}
@@ -93,7 +98,8 @@ func main() {
 		s3Bucket:         s3Bucket,
 		s3Region:         s3Region,
 		s3CfDistribution: s3CfDistribution,
-		port:             port,
+
+		port: port,
 	}
 
 	err = cfg.ensureAssetsDir()
@@ -101,6 +107,14 @@ func main() {
 		log.Fatalf("Couldn't create assets directory: %v", err)
 	}
 
+	// aws shenans
+	s3cfg, err := config.LoadDefaultConfig(context.Background(), config.WithRegion(s3Region))
+	if err != nil {
+		log.Fatal(err)
+	}
+	cfg.s3Client = s3.NewFromConfig(s3cfg)
+
+	// http shenans
 	mux := http.NewServeMux()
 	appHandler := http.StripPrefix("/app", http.FileServer(http.Dir(filepathRoot)))
 	mux.Handle("/app/", appHandler)
