@@ -37,23 +37,23 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 	}
 	fmt.Println("uploading video", videoID, "by user", userID)
 
-	// same as 10 * 1024 * 1024 * 1024.
-	const maxMemory = 10 << 30
-	res := http.MaxBytesReader(w, r.Body, maxMemory)
-
 	videoData, err := cfg.db.GetVideo(videoID)
 	if videoData.UserID != userID {
 		respondWithError(w, http.StatusUnauthorized, "Incorrect User ID", err)
 		return
 	}
 
-	// "thumbnail" should match the HTML form input name
+	// "video" should match the HTML form input name
 	file, header, err := r.FormFile("video")
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Unable to parse form file", err)
 		return
 	}
 	defer file.Close()
+
+	// same as 10 * 1024 * 1024 * 1024.
+	const maxMemory = 10 << 30
+	maxbytesFile := http.MaxBytesReader(w, file, maxMemory)
 
 	mediaType, _, err := mime.ParseMediaType(header.Header.Get("Content-Type"))
 	if err != nil {
@@ -72,11 +72,12 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 	defer os.Remove(tempFile.Name())
 	defer tempFile.Close()
 
-	_, err = io.Copy(tempFile, res)
+	testyBytes, err := io.Copy(tempFile, maxbytesFile)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Unable to create file copy", err)
 		return
 	}
+	fmt.Println(testyBytes)
 	_, err = tempFile.Seek(0, io.SeekStart)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Unable reset temp file pointer", err)
