@@ -85,11 +85,29 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 	}
 	_, err = tempFile.Seek(0, io.SeekStart)
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Unable reset temp file pointer", err)
+		respondWithError(w, http.StatusBadRequest, "Unable to reset temp file pointer", err)
 		return
 	}
 
-	orientation, err := getVideoAspectRatio(tempFile.Name())
+	fastStartTempFilePath, err := processVideoForFastStart(tempFile.Name())
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Unable to process video fast start", err)
+		return
+	}
+	fastStartFile, err := os.Open(fastStartTempFilePath)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "error opening faststart file", err)
+		return
+	}
+	defer os.Remove(fastStartFile.Name())
+	defer fastStartFile.Close()
+
+	orientation, err := getVideoAspectRatio(fastStartFile.Name())
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "error getting reading ratio", err)
+		return
+	}
+
 	fileExt := strings.Split(mediaType, "/")[1]
 	randBytes := make([]byte, 32)
 	rand.Read(randBytes)
@@ -100,7 +118,7 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 	s3params := s3.PutObjectInput{
 		Bucket:      &cfg.s3Bucket,
 		Key:         &key,
-		Body:        tempFile,
+		Body:        fastStartFile,
 		ContentType: &mediaType,
 	}
 
@@ -159,4 +177,14 @@ func getVideoAspectRatio(filePath string) (string, error) {
 	default:
 		return "other", nil
 	}
+}
+
+func processVideoForFastStart(filePath string) (string, error) {
+	fastStartPath := filePath + ".processing"
+	fastCmd := exec.Command("ffmpeg", "-i", filePath, "-c", "copy", "-movflags", "faststart", "-f", "mp4", fastStartPath)
+	if err := fastCmd.Run(); err != nil {
+		fmt.Println(err)
+		return "", err
+	}
+	return fastStartPath, nil
 }
