@@ -2,17 +2,12 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
-	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/database"
-	"github.com/google/uuid"
 	"io"
 	"mime"
 	"net/http"
@@ -20,7 +15,10 @@ import (
 	"os/exec"
 	"path"
 	"strings"
-	"time"
+
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
+	"github.com/google/uuid"
 )
 
 func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request) {
@@ -130,29 +128,26 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 		respondWithError(w, http.StatusBadRequest, "error uploading video", err)
 		return
 	}
-
-	/* 	newURL := fmt.Sprintf(
-		"https://%s.s3.%s.amazonaws.com/%s",
-		cfg.s3Bucket,
-		cfg.s3Region,
+	newURL := fmt.Sprintf(
+		"https://%s/%s",
+		cfg.s3CfDistribution,
 		key,
-	) */
+	)
 
-	urlBucketKeyCombo := cfg.s3Bucket + "," + key
-	videoData.VideoURL = &urlBucketKeyCombo
+	videoData.VideoURL = &newURL
 	fmt.Println(videoData.VideoURL)
 	if err := cfg.db.UpdateVideo(videoData); err != nil {
 		respondWithError(w, http.StatusBadRequest, "Unable to update url", err)
 		return
 	}
 
-	preSignedVideoData, err := cfg.dbVideoToSignedVideo(videoData)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Unable get presigned url", err)
-		return
-	}
+	/* 	preSignedVideoData, err := cfg.dbVideoToSignedVideo(videoData)
+	   	if err != nil {
+	   		respondWithError(w, http.StatusBadRequest, "Unable get presigned url", err)
+	   		return
+	   	} */
 
-	respondWithJSON(w, http.StatusOK, preSignedVideoData)
+	respondWithJSON(w, http.StatusOK, videoData)
 }
 
 func getVideoAspectRatio(filePath string) (string, error) {
@@ -200,7 +195,8 @@ func processVideoForFastStart(filePath string) (string, error) {
 	return fastStartPath, nil
 }
 
-func generatePresignedURL(s3Client *s3.Client, bucket, key string, expireTime time.Duration) (string, error) {
+// keeping old code for reference.
+/* func generatePresignedURL(s3Client *s3.Client, bucket, key string, expireTime time.Duration) (string, error) {
 	preSignClient := s3.NewPresignClient(s3Client)
 	objectParams := s3.GetObjectInput{
 		Bucket: &bucket,
@@ -211,9 +207,10 @@ func generatePresignedURL(s3Client *s3.Client, bucket, key string, expireTime ti
 		return "", err
 	}
 	return object.URL, nil
-}
+} */
 
-func (cfg *apiConfig) dbVideoToSignedVideo(video database.Video) (database.Video, error) {
+// keeping old code for reference.
+/* func (cfg *apiConfig) dbVideoToSignedVideo(video database.Video) (database.Video, error) {
 	if video.VideoURL == nil {
 		return video, nil
 	}
@@ -227,4 +224,4 @@ func (cfg *apiConfig) dbVideoToSignedVideo(video database.Video) (database.Video
 	}
 	video.VideoURL = &presignUrl
 	return video, nil
-}
+} */
