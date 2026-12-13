@@ -3,11 +3,11 @@ package main
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net/http"
-
 	"os"
 
 	"strings"
@@ -43,17 +43,19 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// "video" should match the HTML form input name
+	r.Body = http.MaxBytesReader(w, r.Body, 10<<30)
 	file, header, err := r.FormFile("video")
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		// max bytes reader error returns err as *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			respondWithError(w, http.StatusRequestEntityTooLarge, "file too big", err)
+			return
+		}
 		respondWithError(w, http.StatusBadRequest, "Unable to parse form file", err)
 		return
 	}
 	defer file.Close()
-
-	// same as 10 * 1024 * 1024 * 1024.
-	const maxMemory = 10 << 30
-	maxbytesFile := http.MaxBytesReader(w, file, maxMemory)
 
 	mediaType, _, err := mime.ParseMediaType(header.Header.Get("Content-Type"))
 	if err != nil {
@@ -72,7 +74,7 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 	defer os.Remove(tempFile.Name())
 	defer tempFile.Close()
 
-	testyBytes, err := io.Copy(tempFile, maxbytesFile)
+	testyBytes, err := io.Copy(tempFile, file)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Unable to create file copy", err)
 		return
