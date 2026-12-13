@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"os"
-
+	"os/exec"
+	"path"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -66,6 +69,7 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 		respondWithError(w, http.StatusBadRequest, "invalid media type", err)
 		return
 	}
+
 	tempFile, err := os.CreateTemp("", "tubely-upload.mp4")
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "error copying temp file", err)
@@ -74,22 +78,24 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 	defer os.Remove(tempFile.Name())
 	defer tempFile.Close()
 
-	testyBytes, err := io.Copy(tempFile, file)
+	_, err = io.Copy(tempFile, file)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Unable to create file copy", err)
 		return
 	}
-	fmt.Println(testyBytes)
 	_, err = tempFile.Seek(0, io.SeekStart)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Unable reset temp file pointer", err)
 		return
 	}
+
+	orientation, err := getVideoAspectRatio(tempFile.Name())
 	fileExt := strings.Split(mediaType, "/")[1]
 	randBytes := make([]byte, 32)
 	rand.Read(randBytes)
 	randString := base64.RawURLEncoding.EncodeToString(randBytes)
-	key := randString + "." + fileExt
+	// adds slashes to the key.
+	key := path.Join(orientation, randString+"."+fileExt)
 
 	s3params := s3.PutObjectInput{
 		Bucket:      &cfg.s3Bucket,
@@ -117,4 +123,40 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	respondWithJSON(w, http.StatusOK, videoData)
+}
+
+func getVideoAspectRatio(filePath string) (string, error) {
+	execCmd := exec.Command("ffprobe", "-v", "error", "-print_format", "json", "-show_streams", filePath)
+	var b bytes.Buffer
+	execCmd.Stdout = &b
+	err := execCmd.Run()
+	if err != nil {
+		return "", err
+	}
+
+	type Streams struct {
+		Width  int `json:"width,omitempty"`
+		Height int `json:"height,omitempty"`
+	}
+	type Root struct {
+		Streams []Streams `json:"streams,omitempty"`
+	}
+
+	data := Root{}
+	if err := json.Unmarshal(b.Bytes(), &data); err != nil {
+		return "", err
+	}
+	var aspectRatio int
+	if data.Streams[0].Width != 0 {
+		aspectRatio = (data.Streams[0].Width * 16) / data.Streams[0].Height
+	}
+	fmt.Println(aspectRatio, data.Streams[0].Height, data.Streams[0].Width)
+	switch aspectRatio {
+	case 28:
+		return "landscape", nil
+	case 9:
+		return "portrait", nil
+	default:
+		return "other", nil
+	}
 }
